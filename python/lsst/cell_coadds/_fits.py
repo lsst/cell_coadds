@@ -150,7 +150,7 @@ class VisitRecord:
     """
 
     visit: int
-    day_obs: int
+    # day_obs: int
     physical_filter: str
 
 
@@ -321,7 +321,7 @@ class CellCoaddFitsReader:
                             if written_version >= version.parse("0.8")
                             else header["FILTER"]
                         ),
-                        day_obs=row["day_obs"] if written_version >= version.parse("0.8") else 00000000,
+                        # day_obs=row["day_obs"] if written_version >= version.parse("0.8") else 00000000,
                     )
                     for row in visit_hdu
                 }
@@ -349,7 +349,7 @@ class CellCoaddFitsReader:
                             instrument=header["INSTRUME"],
                             visit=visit,
                             detector=row["detector"],
-                            day_obs=visit_dict[visit].day_obs,
+                            day_obs=None,  # visit_dict[visit].day_obs,
                             physical_filter=visit_dict[visit].physical_filter,
                         )
                         if written_version >= version.parse("0.7"):
@@ -367,7 +367,7 @@ class CellCoaddFitsReader:
                         instrument=header["INSTRUME"],
                         visit=visit,
                         detector=link_row["detector"],
-                        day_obs=visit_dict[visit].day_obs,
+                        day_obs=None,  #visit_dict[visit].day_obs,
                         physical_filter=visit_dict[visit].physical_filter,
                     )
                     if written_version >= version.parse("0.6"):
@@ -670,7 +670,7 @@ def writeMultipleCellCoaddAsFits(
     for cell_id, single_cell_coadd in multiple_cell_coadd.cells.items():
         for observation_id, coadd_input in single_cell_coadd.inputs.items():
             visit_records.append(
-                (observation_id.visit, observation_id.physical_filter, observation_id.day_obs)
+                (observation_id.visit, observation_id.physical_filter) # , observation_id.day_obs)
             )
             cell_records.append(
                 (
@@ -709,11 +709,11 @@ def writeMultipleCellCoaddAsFits(
         format="32A",
         array=[obs_id.physical_filter for obs_id in multiple_cell_coadd.common.visit_polygons],
     )
-    day_obs_column = fits.Column(
-        name="day_obs",
-        format="K",
-        array=[obs_id.day_obs for obs_id in multiple_cell_coadd.common.visit_polygons],
-    )
+    # day_obs_column = fits.Column(
+    #    name="day_obs",
+    #    format="K",
+    #    array=[obs_id.day_obs for obs_id in multiple_cell_coadd.common.visit_polygons],
+    # )
     number_of_vertices = []
     polygon_vertices_array = []
     for obs_id, poly in multiple_cell_coadd.common.visit_polygons.items():
@@ -749,7 +749,7 @@ def writeMultipleCellCoaddAsFits(
             visit_column,
             detector_column,
             physical_filter_column,
-            day_obs_column,
+            # day_obs_column,
             number_of_vertices_column,
             polygon_column,
         ],
@@ -763,7 +763,7 @@ def writeMultipleCellCoaddAsFits(
         names=(
             "visit",
             "physical_filter",
-            "day_obs",
+            # "day_obs",
         ),
     )
     cell_recarray = np.rec.fromrecords(
