@@ -20,6 +20,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import pickle
+import re
 import unittest
 
 import numpy as np
@@ -105,12 +106,90 @@ class StitchedPsfTestCase(lsst.utils.tests.TestCase):
         self.assertNotEqual(psf, self.psf)
 
         # Test that resizing to even dimensions throws an error
-        with self.assertRaises(ValueError):
-            psf = self.psf.resized(26, 22)  # even, even
-        with self.assertRaises(ValueError):
-            psf = self.psf.resized(25, 22)  # odd, even
-        with self.assertRaises(ValueError):
-            psf = self.psf.resized(26, 21)  # even, odd
+        for width, height, guard, got in (
+            (26, 22, "resized width", 26),  # even, even
+            (25, 22, "resized height", 22),  # odd, even
+            (26, 21, "resized width", 26),  # even, odd
+        ):
+            with (
+                self.subTest(width=width, height=height),
+                self.assertRaisesRegex(
+                    ValueError, re.escape(f"{guard} must be a positive odd integer; got {got}.")
+                ),
+            ):
+                self.psf.resized(width, height)
+
+    def test_resized_rejects_non_positive_dimensions(self):
+        """Test that we raise when resizing to invalid dimensions."""
+        for width, height, guard, got in (
+            (-3, self.psf_size, "resized width", -3),
+            (0, self.psf_size, "resized width", 0),
+            (self.psf_size, -3, "resized height", -3),
+            (self.psf_size, 0, "resized height", 0),
+        ):
+            with (
+                self.subTest(width=width, height=height),
+                self.assertRaisesRegex(
+                    ValueError, re.escape(f"{guard} must be a positive odd integer; got {got}.")
+                ),
+            ):
+                self.psf.resized(width, height)
+
+    def grid_with(self, replacements):
+        """Return the fixture's grid with the given cells replaced."""
+        gc = GridContainer[ImageD](self.psf.grid.shape)
+        for cell in self.psf.images.indices():
+            gc[cell] = replacements.get(cell, self.psf.images[cell])
+        return gc
+
+    def sparse_grid(self, missing):
+        """Make a version of the test grid container with missing cells.
+
+        Parameters
+        ----------
+        missing : `~lsst.skymap.Index2D` or `None`
+            Cell to leave unset, or `None` for all four cells.
+
+        Returns
+        -------
+        images : `GridContainer`
+            The stamps of the 2x2 grid other than ``missing``.
+        grid : `UniformGrid`
+            The 2x2 grid those cells belong to.
+        """
+        shape = Index2D(x=2, y=2)
+        images = GridContainer[ImageD](shape)
+        for cell in self.psf.images:
+            if cell != missing and cell.x < shape.x and cell.y < shape.y:
+                images[cell] = self.psf.images[cell]
+        grid = UniformGrid(cell_size=geom.Extent2I(self.psf_size, self.psf_size), shape=shape)
+        return images, grid
+
+    def test_validate_stamps_reject_differing_shapes(self):
+        """Test an invalid grid where one cell has a different shape."""
+        intruder = ImageD(geom.Box2I(geom.Point2I(-8, -8), geom.Extent2I(17, 17)), initialValue=1.0 / 289)
+        with self.assertRaisesRegex(ValueError, "same shape"):
+            StitchedPsf(self.grid_with({Index2D(x=0, y=0): intruder}), self.psf.grid)
+
+    def test_validate_stamps_reject_even_dimensions(self):
+        """Test that even-dimension PSF images are rejected."""
+        size = self.psf_size
+        even = ImageD(
+            geom.Box2I(geom.Point2I(-(size // 2), -((size + 1) // 2)), geom.Extent2I(size, size + 1)),
+            initialValue=1.0 / (size * (size + 1)),
+        )
+        with self.assertRaisesRegex(ValueError, "odd"):
+            StitchedPsf(self.grid_with(dict.fromkeys(self.psf.images.indices(), even)), self.psf.grid)
+
+    def test_validate_stamps_reject_off_center_origin(self):
+        """Test that PSFs images with bad origins are rejected."""
+        size = self.psf_size
+        shifted = ImageD(
+            geom.Box2I(geom.Point2I(-(size // 2) + 1, -(size // 2)), geom.Extent2I(size, size)),
+            initialValue=1.0 / (size * size),
+        )
+        with self.assertRaisesRegex(ValueError, "xy0"):
+            StitchedPsf(self.grid_with({Index2D(x=2, y=1): shifted}), self.psf.grid)
 
     def test_clone(self):
         """Test that the clone method works."""

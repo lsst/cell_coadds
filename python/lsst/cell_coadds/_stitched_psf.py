@@ -65,14 +65,15 @@ class StitchedPsf(ImagePsf):
         Parameters
         ----------
         images : `GridContainer`
-            The images to validate.
+            The images to validate.  Missing cells are ignored.
         grid : `UniformGrid`
             The grid to validate.
 
         Raises
         ------
         ValueError
-            Raised if the images and grid are incompatible.
+            Raised if the images and grid are incompatible, or if the PSF
+            images have invalid bounding boxes.
         """
         min_x = min(index.x for index in images.indices())
         min_y = min(index.y for index in images.indices())
@@ -81,6 +82,20 @@ class StitchedPsf(ImagePsf):
 
         if ((max_x - min_x + 1) > grid.shape.x) or ((max_y - min_y + 1) > grid.shape.y):
             raise ValueError("Images do not fit on grid.")
+
+        shapes = {image.array.shape for image in images.values()}
+        if len(shapes) != 1:
+            raise ValueError(f"Stamps do not all have the same shape: {shapes}.")
+        (dims,) = shapes
+        if any(d <= 0 or d % 2 != 1 for d in dims):
+            raise ValueError(f"Stamp dimensions must be positive and odd; got shape={dims}.")
+        expected_xy0 = geom.Point2I(-(dims[1] // 2), -(dims[0] // 2))
+        for index, image in images.items():
+            if image.getXY0() != expected_xy0:
+                raise ValueError(
+                    f"PSF image at {index} has xy0 {image.getXY0()}; "
+                    f"a PSF stamp must be centered on the origin with xy0 {expected_xy0}."
+                )
 
     @property
     def images(self) -> GridContainer[ImageD]:
@@ -120,9 +135,13 @@ class StitchedPsf(ImagePsf):
 
     def _doComputeKernelImage(self, position: geom.Point2D | geom.Point2I, color: Color = None) -> ImageD:
         try:
-            return self._images[self._grid.index(geom.Point2I(position))]
+            result = self._images[self._grid.index(geom.Point2I(position))]
         except (KeyError, ValueError):
-            raise InvalidPsfError("No inputs exists at position.") from None
+            raise InvalidPsfError(f"No inputs exists at position {position}.") from None
+        flux = result.array.sum()
+        if not np.isfinite(flux) or flux <= 0.0:
+            raise InvalidPsfError(f"PSF image at {position} sums to {flux}.")
+        return result
 
     def clone(self) -> StitchedPsf:
         """Return a deep copy of this object."""
@@ -139,10 +158,16 @@ class StitchedPsf(ImagePsf):
         if not (self.grid == other.grid):
             return False
 
-        for index in self.images.indices():
-            if (
-                not (self.images[index].array.shape == other.images[index].array.shape)
-                or not np.equal(self.images[index].array, other.images[index].array).all()
+        # Two PSFs covering different sets of cells are different PSFs; the
+        # lookup below would raise KeyError on a hole in either container.
+        if set(self.images) != set(other.images):
+            return False
+
+        for index, image in self.images.items():
+            other_image = other.images[index]
+            if not (
+                image.array.shape == other_image.array.shape
+                and np.equal(image.array, other_image.array).all()
             ):
                 return False
 
@@ -162,9 +187,9 @@ class StitchedPsf(ImagePsf):
 
     def resized(self, width: int, height: int) -> StitchedPsf:
         if not (width % 2 == 1 and width > 0):
-            raise ValueError("resized width must be a positive odd integer; got {width}.")
+            raise ValueError(f"resized width must be a positive odd integer; got {width}.")
         if not (height % 2 == 1 and height > 0):
-            raise ValueError("resized height must be a positive odd integer; got {height}.")
+            raise ValueError(f"resized height must be a positive odd integer; got {height}.")
 
         bbox = geom.Box2I(geom.Point2I(-(width // 2), -(height // 2)), geom.Extent2I(width, height))
         gc = self._images.rebuild_transformed(transform=partial(self._callback, bbox=bbox))

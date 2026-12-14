@@ -26,9 +26,12 @@ __all__ = (
     "SingleCellCoadd",
 )
 
+
 from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from lsst.afw.geom import Quadrupole
 from lsst.afw.image import ImageD, ImageF
@@ -78,7 +81,8 @@ class SingleCellCoadd(CommonComponentsProperties):
     outer : `OwnedImagePlanes`
         The actual coadded images.
     psf : `ImageD`
-        The coadded PSF image.
+        The coadded PSF kernel image.  Must have odd dimensions and the
+        center pixel as the origin.
     inner_bbox : `Box2I`
         The bounding box of the inner region of this cell; must be disjoint
         with but adjacent to all other cell inner regions.
@@ -113,6 +117,19 @@ class SingleCellCoadd(CommonComponentsProperties):
             inner_bbox
         ), f"Cell inner bbox {inner_bbox} is not contained by outer bbox {outer.bbox}."
         self._outer = outer
+        flux = psf.array.sum()
+        if not np.isfinite(flux) or flux <= 0.0:
+            raise ValueError(
+                f"PSF image has total flux {flux}; a PSF stamp must sum to a positive finite number."
+            )
+        if psf.getWidth() % 2 == 0 or psf.getHeight() % 2 == 0:
+            raise ValueError(f"PSF image has even dimensions: {psf.getDimensions()}.")
+        expected_xy0 = (-(psf.getDimensions() // 2)).asPoint()
+        if psf.getXY0() != expected_xy0:
+            raise ValueError(
+                "PSF image's origin is not at the center; "
+                f"xy0={psf.getXY0()} for dimensions {psf.getDimensions()}."
+            )
         self._psf = psf
         self._inner_bbox = inner_bbox
         self._inner = ViewImagePlanes(outer, bbox=inner_bbox, make_view=self.make_view)
