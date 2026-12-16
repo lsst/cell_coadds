@@ -69,6 +69,13 @@ class MultipleCellCoadd(CommonComponentsProperties):
         self._grid = grid
         self._outer_cell_size = outer_cell_size
         self._psf_image_size = psf_image_size
+        if (
+            psf_image_size.x <= 0
+            or psf_image_size.y <= 0
+            or psf_image_size.x % 2 != 1
+            or psf_image_size.y % 2 != 1
+        ):
+            raise ValueError(f"psf_image_size must be positive and odd; got {psf_image_size}.")
         self._common = common
         cells_builder = GridContainer[SingleCellCoadd](self._grid.shape)
         self._mask_fraction_names: set[str] = set()

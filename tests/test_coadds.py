@@ -31,7 +31,7 @@ import lsst.geom as geom
 import lsst.meas.base.tests
 import lsst.utils.tests
 from lsst.afw.geom import Polygon, Quadrupole
-from lsst.afw.image import ExposureF, ImageF
+from lsst.afw.image import ExposureF, ImageD, ImageF
 from lsst.cell_coadds import (
     CellCoaddFitsReader,
     CellIdentifiers,
@@ -384,6 +384,48 @@ class MultipleCellCoaddTestCase(BaseMultipleCellCoaddTestCase):
         self.assertEqual(
             wcs.getFitsMetadata().toString(), self.multiple_cell_coadd.wcs.getFitsMetadata().toString()
         )
+
+    def test_psf_image_size_must_be_odd(self):
+        """Test that psf_image_size must be positive and odd on each axis."""
+        cells = list(self.multiple_cell_coadd.cells.values())
+        for bad_size in (
+            geom.Extent2I(34, 35),
+            geom.Extent2I(35, 34),
+            geom.Extent2I(0, 0),
+            geom.Extent2I(-3, -3),
+        ):
+            with (
+                self.subTest(psf_image_size=bad_size),
+                self.assertRaisesRegex(ValueError, "psf_image_size"),
+            ):
+                MultipleCellCoadd(
+                    cells,
+                    self.multiple_cell_coadd.grid,
+                    self.multiple_cell_coadd.outer_cell_size,
+                    bad_size,
+                    common=self.multiple_cell_coadd.common,
+                )
+
+    def test_psf_image_must_have_positive_total_flux(self):
+        """Test that PSF images that don't sum to a positive finite number
+        result in exceptions at construction.
+        """
+        cell = next(iter(self.multiple_cell_coadd.cells.values()))
+        for fill in (0.0, -1.0, np.nan, np.inf):
+            bad = ImageD(cell.psf_image.getBBox(), initialValue=fill)
+            with (
+                self.subTest(fill=fill),
+                self.assertRaisesRegex(ValueError, "total flux"),
+            ):
+                SingleCellCoadd(
+                    cell.outer,
+                    psf=bad,
+                    inner_bbox=cell.inner.bbox,
+                    inputs=cell.inputs,
+                    common=cell.common,
+                    identifiers=cell.identifiers,
+                    aperture_correction_map=cell.aperture_correction_map,
+                )
 
     def test_visit_count(self):
         """Test the visit_count method."""
