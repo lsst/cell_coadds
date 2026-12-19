@@ -15,6 +15,16 @@ lsst.cell_coadds
 
 .. toctree linking to topics related to using the module's APIs.
 
+.. _lsst.cell_coadds-changes:
+
+Changes
+=======
+
+.. toctree::
+   :maxdepth: 1
+
+   CHANGES.rst
+
 .. .. toctree::
 ..    :maxdepth: 1
 
