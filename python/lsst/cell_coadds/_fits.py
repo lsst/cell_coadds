@@ -620,11 +620,13 @@ def to_numpy_record(ap_corr_map: Mapping[str, float], xy: Index2D, dtypes: DType
     Returns
     -------
     record : `np.record`
-        Per-cell aperture correction map as a record.
+        Per-cell aperture correction map as a record. Fields that are not in
+        ``ap_corr_map`` are NaN.
     """
     record = np.recarray((1,), dtype=dtypes)[0]
-    for field_name in ap_corr_map:
-        record[field_name] = ap_corr_map.get(field_name, np.nan)
+    for field_name in record.dtype.names:
+        if field_name not in ("x", "y"):
+            record[field_name] = ap_corr_map.get(field_name, np.nan)
 
     record["x"] = xy.x
     record["y"] = xy.y
