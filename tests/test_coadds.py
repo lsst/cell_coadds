@@ -385,6 +385,48 @@ class MultipleCellCoaddTestCase(BaseMultipleCellCoaddTestCase):
             wcs.getFitsMetadata().toString(), self.multiple_cell_coadd.wcs.getFitsMetadata().toString()
         )
 
+    def test_fits_incomplete_aperture_corrections(self):
+        """Test that an aperture correction that only some cells have is NaN
+        in the file for the others.
+        """
+        name = "base_PsfFlux_instFlux"
+        incomplete = Index2D(x=1, y=0)
+        cells = []
+        for cell in self.multiple_cell_coadd.cells.values():
+            ap_corr_map = dict(cell.aperture_correction_map)
+            if cell.identifiers.cell == incomplete:
+                del ap_corr_map[name]
+            cells.append(
+                SingleCellCoadd(
+                    outer=cell.outer,
+                    psf=cell.psf_image,
+                    inner_bbox=cell.inner.bbox,
+                    inputs=cell.inputs,
+                    common=cell.common,
+                    identifiers=cell.identifiers,
+                    aperture_correction_map=frozendict(ap_corr_map),
+                )
+            )
+        coadd = MultipleCellCoadd(
+            cells,
+            grid=self.multiple_cell_coadd.grid,
+            outer_cell_size=self.multiple_cell_coadd.outer_cell_size,
+            inner_bbox=None,
+            common=self.multiple_cell_coadd.common,
+            psf_image_size=self.multiple_cell_coadd.psf_image_size,
+        )
+        with lsst.utils.tests.getTempFilePath(".fits") as filename:
+            coadd.write_fits(filename)
+            result = MultipleCellCoadd.read_fits(filename)
+        for index, cell in result.cells.items():
+            with self.subTest(x=index.x, y=index.y):
+                expected = dict(self.multiple_cell_coadd.cells[index].aperture_correction_map)
+                ap_corr_map = dict(cell.aperture_correction_map)
+                if index == incomplete:
+                    del expected[name]
+                    self.assertTrue(np.isnan(ap_corr_map.pop(name)))
+                self.assertEqual(ap_corr_map, expected)
+
     def test_visit_count(self):
         """Test the visit_count method."""
         # Since we don't simulate coaddition from multiple warps, the cells are
